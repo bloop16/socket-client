@@ -3062,4 +3062,45 @@ export class Connection<
     setStateToIgnore(id: string): void {
         this.ignoreState = id;
     }
+
+    /**
+     * Cleanly tear down the connection to avoid leaked timers and reconnect loops.
+     */
+    public destroy(): void {
+        if (this._socket) {
+            // Prefer a hard destroy if available, otherwise close without reconnect
+            const socketAny = this._socket as unknown as { destroy?: () => void; close?: (noreconnect?: boolean) => void };
+            try {
+                if (typeof socketAny.destroy === 'function') {
+                    socketAny.destroy();
+                } else if (typeof socketAny.close === 'function') {
+                    socketAny.close(true);
+                }
+            } catch {
+                // ignore
+            }
+        }
+
+        globalThis.removeEventListener?.('storage', this.onAccessTokenUpdated);
+
+        if (this._authTimer) {
+            clearTimeout(this._authTimer);
+            this._authTimer = null;
+        }
+        if (this._refreshTimer) {
+            clearTimeout(this._refreshTimer);
+            this._refreshTimer = null;
+        }
+
+        this.onLogHandlers.length = 0;
+        this.onConnectionHandlers.length = 0;
+
+        Object.keys(this.statesSubscribes).forEach(id => delete this.statesSubscribes[id]);
+        Object.keys(this.objectsSubscribes).forEach(id => delete this.objectsSubscribes[id]);
+        Object.keys(this.filesSubscribes).forEach(id => delete this.filesSubscribes[id]);
+        this._instanceSubscriptions = {};
+
+        this.connected = false;
+        this.onReadyDone = false;
+    }
 }
